@@ -137,13 +137,14 @@ func (e *Engine) Open(mi *metainfo.MetaInfo, fileIndex int) (f *torrent.File, re
 			return nil, nil, fmt.Errorf("engine: adding torrent: %w", err)
 		}
 		<-t.GotInfo() // immediate: the metainfo carries the info dictionary
-		a = &active{t: t}
+		// idleSince starts now so a torrent that never gets a stream still
+		// seeds for SeedTime before it is swept.
+		a = &active{t: t, idleSince: time.Now()}
 		e.torrents[ih] = a
 		e.log.Info("torrent added", "name", t.Name(), "infohash", ih.HexString())
 	}
 	files := a.t.Files()
 	if fileIndex < 0 || fileIndex >= len(files) {
-		// A torrent added just for this call has a zero idleSince and is swept next tick.
 		return nil, nil, fmt.Errorf("engine: file index %d out of range (%d files)", fileIndex, len(files))
 	}
 	a.streams++

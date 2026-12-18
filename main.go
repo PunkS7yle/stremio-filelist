@@ -209,6 +209,10 @@ func run(ctx context.Context, args []string) (err error) {
 	return nil
 }
 
+// minSeedTime is the shortest seeding window allowed after a torrent's last
+// stream closes, so every torrent seeds at least this long.
+const minSeedTime = 3 * time.Hour
+
 // loadConfig reads flags; every flag defaults to an environment variable,
 // which may also come from a .env file in the working directory.
 func loadConfig(args []string) (config, error) {
@@ -234,7 +238,7 @@ func loadConfig(args []string) (config, error) {
 		passkey       = opt("passkey", "FILELIST_PASSKEY", "", "FileList passkey (filelist.io/my.php) used when an install's config has none")
 		dataDir       = opt("data-dir", "DATA_DIR", filepath.Join(cacheDir, "stremio-filelist"), "directory for .torrent cache and downloads")
 		keepFiles     = opt("keep-files", "KEEP_FILES", "false", "keep downloaded data after a torrent is removed")
-		seedTime      = opt("seed-time", "SEED_TIME", "30m", "keep seeding this long after the last stream closes")
+		seedTime      = opt("seed-time", "SEED_TIME", minSeedTime.String(), "keep seeding this long after the last stream closes (at least "+minSeedTime.String()+")")
 		torrentPort   = opt("torrent-port", "TORRENT_PORT", "42069", "BitTorrent listen port (0 = random)")
 		downloadLimit = opt("download-limit", "DOWNLOAD_LIMIT", "0", "download rate limit per second, e.g. 20MB (0 = unlimited)")
 		uploadLimit   = opt("upload-limit", "UPLOAD_LIMIT", "0", "upload rate limit per second, e.g. 2MB (0 = unlimited)")
@@ -276,6 +280,9 @@ func loadConfig(args []string) (config, error) {
 	cfg.keepFiles, err = strconv.ParseBool(*keepFiles)
 	check("keep-files", err)
 	cfg.seedTime, err = time.ParseDuration(*seedTime)
+	if err == nil && cfg.seedTime < minSeedTime {
+		err = fmt.Errorf("%s is below the minimum of %s", cfg.seedTime, minSeedTime)
+	}
 	check("seed-time", err)
 	cfg.searchTTL, err = time.ParseDuration(*searchTTL)
 	check("search-ttl", err)

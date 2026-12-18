@@ -141,7 +141,7 @@ Every setting is a flag with an environment-variable fallback; variables can als
 | `-public-url` | `PUBLIC_URL` | host of the request | base URL written into stream links |
 | `-data-dir` | `DATA_DIR` | user cache dir`/stremio-filelist` | `torrents/` cache and `downloads/` |
 | `-keep-files` | `KEEP_FILES` | `false` | keep downloaded data after a torrent is removed |
-| `-seed-time` | `SEED_TIME` | `30m` | keep seeding after the last stream closes |
+| `-seed-time` | `SEED_TIME` | `3h` | keep seeding after the last stream closes; values below `3h` are rejected |
 | `-torrent-port` | `TORRENT_PORT` | `42069` | BitTorrent port (forward it for better connectability) |
 | `-download-limit` / `-upload-limit` | `DOWNLOAD_LIMIT` / `UPLOAD_LIMIT` | `0` | bytes per second, e.g. `20MB`; `0` = unlimited |
 | `-max-conns` | `MAX_CONNS` | `50` | peer connections per torrent |
@@ -160,7 +160,7 @@ Every setting is a flag with an environment-variable fallback; variables can als
 ## Private tracker notes
 
 - **Client whitelist.** FileList only talks to BitTorrent clients on its whitelist and recognises them by peer ID and User-Agent. anacrolix/torrent is not on it, so with the default identity the tracker answers *"Your client is not on the whitelist!"* and streams get no peers. `-peer-id-prefix` / `-user-agent` change the identity sent. Whether presenting the addon as another client is acceptable is between you and FileList's rules; your account is at stake.
-- **Ratio and hit-and-run.** Streaming downloads like any other client and counts against your account. The torrent keeps seeding for `SEED_TIME` after playback while the addon runs, and **Freeleech only** limits listings to torrents whose download doesn't count.
+- **Ratio and hit-and-run.** Streaming downloads like any other client and counts against your account. Every torrent keeps seeding for `SEED_TIME` (at least 3 hours) after playback while the addon runs, and **Freeleech only** limits listings to torrents whose download doesn't count.
 - **Passkey.** With server credentials and an empty form, URLs carry only FileList torrent IDs. Credentials typed into the form become part of the addon and stream URLs. Cached `.torrent` files contain the passkey in their announce URL.
 - **LAN access.** With `-https-addr`, anyone on your network can use the addon, including the server's FileList credentials if it was started with them.
 
