@@ -14,9 +14,9 @@ You need a FileList account; this project is not affiliated with FileList or Str
 
 ## Quick start
 
-1. **Build** from a clone: `go build -ldflags="-s -w" -o stremio-filelist.exe .` (Go 1.26+; drop `.exe` on Linux/macOS).
+1. **Get it:** download the archive for your system from [Releases](https://github.com/PunkS7yle/stremio-filelist/releases/latest) and extract it, or build from a clone with `go build -ldflags="-s -w" -o stremio-filelist.exe .` (Go 1.26+; drop `.exe` on Linux/macOS).
 2. **Start the addon.** Either:
-   - on Windows, as a service that starts with the computer: from an elevated PowerShell in the clone, `powershell -ExecutionPolicy Bypass -File scripts\install-service.ps1`. The script asks for a downloads drive and starts the service ([details](#run-as-a-windows-service));
+   - on Windows, as a service that starts with the computer: from an elevated PowerShell in the extracted folder (or the clone), `powershell -ExecutionPolicy Bypass -File scripts\install-service.ps1`. The script asks for a downloads drive and starts the service ([details](#run-as-a-windows-service));
    - or by hand: `./stremio-filelist -https-addr 0.0.0.0:58831`, and keep it running.
 3. **Configure:** on the computer running the addon, open http://127.0.0.1:58830/configure. Enter your FileList username and [passkey](https://filelist.io/my.php), and adjust categories, hidden qualities and sorting if you like.
 4. **Install:** click **Install for all devices (TV, phone, this PC)**; Stremio opens and adds the addon. It then shows up on every device signed in to the same Stremio account. (**Install on this PC only** works on this computer alone.)
@@ -36,7 +36,9 @@ To change settings later, use the addon's **Configure** button in Stremio, or op
 
 ## Install
 
-Requires Go 1.26 or newer.
+Every commit to `main` that passes CI is published under [Releases](https://github.com/PunkS7yle/stremio-filelist/releases) as `v0.1.<build>`. There are archives for Windows, Linux and macOS (amd64 and arm64), each with a `SHA256SUMS` entry. The Windows zip includes `scripts\install-service.ps1`. The macOS binaries are not signed: on first run, allow them under System Settings → Privacy & Security, or run `xattr -d com.apple.quarantine stremio-filelist`.
+
+To build yourself (Go 1.26 or newer):
 
 ```sh
 go install -ldflags="-s -w" github.com/PunkS7yle/stremio-filelist@latest
@@ -79,7 +81,7 @@ The certificate's private key is public by design. It satisfies Stremio's HTTPS 
 
 ## Run as a Windows service
 
-From an elevated PowerShell in the project folder, after building `stremio-filelist.exe`:
+From an elevated PowerShell in the extracted release folder, or in a clone after building `stremio-filelist.exe`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install-service.ps1

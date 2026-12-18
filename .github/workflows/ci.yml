@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
@@ -21,3 +24,30 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: go build -ldflags="-s -w" ./...
+
+  # Every push to main that passes the tests becomes a release: v0.1.<run number>,
+  # with binaries for Windows, Linux and macOS and notes listing the new commits.
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    env:
+      VERSION: 0.1.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build archives
+        run: bash scripts/build-release.sh "$VERSION"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "v$VERSION" dist/*
+          --target "$GITHUB_SHA"
+          --title "v$VERSION"
+          --generate-notes

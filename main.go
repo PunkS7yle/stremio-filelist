@@ -180,6 +180,7 @@ func run(ctx context.Context, args []string) (err error) {
 	}
 
 	log.Info("addon ready",
+		"version", addon.Version,
 		"configure", "http://"+ln.Addr().String()+"/configure",
 		"lan", cmp.Or(lanURL, "off (-https-addr)"),
 		"torrentPort", eng.ListenPort(),

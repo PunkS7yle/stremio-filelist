@@ -4,3 +4,6 @@
 
 # Local settings: may hold a FileList passkey
 .env
+
+# Release archives (scripts/build-release.sh)
+/dist/

@@ -30,7 +30,10 @@ import (
 	"github.com/PunkS7yle/stremio-filelist/internal/media"
 )
 
-const Version = "1.0.0"
+// Version is reported in the manifest and on the configure page. Release
+// builds set it with -ldflags "-X …/internal/addon.Version=x.y.z"; Stremio
+// expects semver.
+var Version = "0.0.0-dev"
 
 type Config struct {
 	// Categories searched when an install's config does not pick any.
