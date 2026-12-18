@@ -12,6 +12,18 @@ Stremio ──/stream/series/tt…:1:2.json──▶ addon ──api.php (IMDb s
 
 You need a FileList account; this project is not affiliated with FileList or Stremio.
 
+## Quick start
+
+1. **Build** from a clone: `go build -ldflags="-s -w" -o stremio-filelist.exe .` (Go 1.26+; drop `.exe` on Linux/macOS).
+2. **Start the addon.** Either:
+   - on Windows, as a service that starts with the computer: from an elevated PowerShell in the clone, `powershell -ExecutionPolicy Bypass -File scripts\install-service.ps1`. The script asks for a downloads drive and starts the service ([details](#run-as-a-windows-service));
+   - or by hand: `./stremio-filelist -https-addr 0.0.0.0:58831`, and keep it running.
+3. **Configure:** on the computer running the addon, open http://127.0.0.1:58830/configure. Enter your FileList username and [passkey](https://filelist.io/my.php), and adjust categories, hidden qualities and sorting if you like.
+4. **Install:** click **Install for all devices (TV, phone, this PC)**; Stremio opens and adds the addon. It then shows up on every device signed in to the same Stremio account. (**Install on this PC only** works on this computer alone.)
+5. **Watch:** open a movie or an episode in Stremio. The FileList streams are listed with quality, size and seeders.
+
+To change settings later, use the addon's **Configure** button in Stremio, or open the configure page again and reinstall.
+
 ## Features
 
 - Stream list for movies and episodes, matched by IMDb ID. Season packs are searched for the right episode, and subtitle files inside the torrent are offered as subtitles.
@@ -74,6 +86,31 @@ powershell -ExecutionPolicy Bypass -File scripts\install-service.ps1
 ```
 
 The script asks which drive to keep downloads on (or pass `-DataDir`). It copies the build to `Program Files\stremio-filelist` and allows it through the firewall on private networks. It then registers the `stremio-filelist` service: it runs as LocalService with write access only to the data directory, starts automatically once boot settles, and restarts after failures. Addon flags go in `-Flags` (default: `-https-addr 0.0.0.0:58831`); since that is an array, run the script with `& .\scripts\install-service.ps1 -Flags @(...)` from PowerShell rather than through `-File`. Re-run the script after every rebuild.
+
+### After installing
+
+The service is already running when the script finishes, and it starts by itself after every reboot.
+
+- **Configure and install in Stremio:** open http://127.0.0.1:58830/configure on this computer and follow steps 3–4 of the [Quick start](#quick-start).
+- **Log:** `<data dir>\stremio-filelist.log`, for example `D:\stremio-filelist\stremio-filelist.log`. After each start it contains an `addon ready` line with the configure address and the LAN HTTPS address (`lan=https://…`) that other devices use. Check it first when something does not work.
+- **Manage it:**
+
+  ```powershell
+  Get-Service stremio-filelist       # status
+  Restart-Service stremio-filelist
+  Stop-Service stremio-filelist
+  Start-Service stremio-filelist
+  ```
+- **Change flags or update the build:** run the install script again (`-Flags` for the flags); it stops the service, replaces the program, re-registers and restarts it. The service does not read a `.env` file: settings go in its flags.
+- **Uninstall** (elevated PowerShell):
+
+  ```powershell
+  Stop-Service stremio-filelist
+  & "$env:ProgramFiles\stremio-filelist\stremio-filelist.exe" service uninstall
+  Remove-NetFirewallRule -DisplayName "Stremio FileList addon"
+  Remove-Item "$env:ProgramFiles\stremio-filelist" -Recurse
+  ```
+  Then delete the data directory if you no longer want the cache and downloads.
 
 Stopping the service, or shutting Windows down, shuts the addon down cleanly: every torrent is dropped, and the addon waits up to 10 s for the trackers to receive the `stopped` announce with the final totals. `stremio-filelist service install [flags]` / `service uninstall` registers or removes the service directly.
 
