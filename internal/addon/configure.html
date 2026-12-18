@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FileList Local · Configure</title>
+<style>
+  :root { color-scheme: dark; --bg: #0f0d1a; --card: #1b1830; --line: #2f2a4d; --fg: #ece9f7; --muted: #a39dc0; --accent: #7b5bf5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(circle at top, #2a1f5c, var(--bg) 60%); color: var(--fg);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; display: flex; justify-content: center; padding: 2rem 1rem; }
+  main { width: 100%; max-width: 38rem; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1.75rem; }
+  h1 { margin: 0; font-size: 1.6rem; }
+  .sub { margin: .25rem 0 1.5rem; color: var(--muted); }
+  fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 1rem; padding: .75rem 1rem 1rem; }
+  legend { padding: 0 .4rem; font-weight: 600; }
+  label.field { display: block; margin: .5rem 0; }
+  label.field span { display: block; color: var(--muted); font-size: .85rem; margin-bottom: .2rem; }
+  input[type=text], input[type=password], input[type=number], select {
+    width: 100%; padding: .55rem .7rem; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .35rem .75rem; }
+  label.check { display: flex; gap: .45rem; align-items: center; cursor: pointer; }
+  input[type=checkbox] { accent-color: var(--accent); width: 1rem; height: 1rem; }
+  .hint { color: var(--muted); font-size: .85rem; margin: .5rem 0 0; }
+  a { color: #b3a2ff; }
+  .install { display: grid; gap: .6rem; margin-top: 1.25rem; }
+  .btn { display: block; text-align: center; padding: .8rem; border-radius: 10px; font-weight: 600; text-decoration: none;
+         border: 1px solid var(--accent); color: var(--fg); }
+  .btn.primary { background: var(--accent); }
+  .copy { display: flex; gap: .5rem; }
+  .copy input { flex: 1; font-size: .8rem; }
+  .copy button { padding: 0 1rem; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; cursor: pointer; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>FileList Local</h1>
+  <p class="sub">Stremio addon v{{.Version}}. Streams FileList torrents through the torrent client on this computer.</p>
+
+  <form id="cfg" autocomplete="off">
+    <fieldset>
+      <legend>FileList account</legend>
+      <label class="field"><span>Username</span><input type="text" name="u" value="{{.Config.Username}}"></label>
+      <label class="field"><span>Passkey</span><input type="password" name="p" value="{{.Config.Passkey}}"></label>
+      <p class="hint">
+        {{if .ServerHasCredentials}}Optional. Leave empty to use the account the addon was started with; that keeps your passkey out of the addon URL.
+        {{else}}Required: the addon was started without FILELIST_USERNAME / FILELIST_PASSKEY.{{end}}
+        Anything entered here becomes part of the addon URL, which Stremio stores in your account.
+        Your passkey is on <a href="https://filelist.io/my.php" target="_blank" rel="noopener">filelist.io/my.php</a>.
+      </p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Movie categories</legend>
+      <div class="grid">{{range .MovieCategories}}
+        <label class="check"><input type="checkbox" name="mc" value="{{.Value}}"{{if .Checked}} checked{{end}}>{{.Label}}</label>{{end}}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Series categories</legend>
+      <div class="grid">{{range .SeriesCategories}}
+        <label class="check"><input type="checkbox" name="sc" value="{{.Value}}"{{if .Checked}} checked{{end}}>{{.Label}}</label>{{end}}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Hide streams that are</legend>
+      <div class="grid">{{range .Tags}}
+        <label class="check"><input type="checkbox" name="x" value="{{.Value}}"{{if .Checked}} checked{{end}}>{{.Label}}</label>{{end}}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Results</legend>
+      <label class="field"><span>Sort by</span>
+        <select name="s">{{range .Sorts}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+      </label>
+      <label class="field"><span>Maximum streams (0 = all)</span>
+        <input type="number" name="n" min="0" value="{{.Config.MaxStreams}}">
+      </label>
+      <label class="check"><input type="checkbox" name="fl"{{if .Config.FreeleechOnly}} checked{{end}}>Freeleech only (downloads don't count against your ratio)</label>
+    </fieldset>
+  </form>
+
+  <section class="install">
+    <p id="missing" class="hint" hidden>Enter your FileList username and passkey to install.</p>
+    <a id="install-lan" class="btn primary" hidden>Install for all devices (TV, phone, this PC)</a>
+    <a id="install-here" class="btn">Install</a>
+    <div class="copy"><input id="url" readonly aria-label="Manifest URL"><button type="button" id="copy">Copy</button></div>
+    <p class="hint" id="sync-note"></p>
+  </section>
+</main>
+
+<script>
+  const lanBase = {{.LANURL}};
+  const serverHasCredentials = {{.ServerHasCredentials}};
+  const form = document.getElementById("cfg");
+  const el = (id) => document.getElementById(id);
+
+  function config() {
+    const f = new FormData(form);
+    const c = {};
+    const u = f.get("u").trim(), p = f.get("p").trim();
+    if (u && p) { c.u = u; c.p = p; }
+    const mc = f.getAll("mc").map(Number), sc = f.getAll("sc").map(Number), x = f.getAll("x");
+    if (mc.length) c.mc = mc;
+    if (sc.length) c.sc = sc;
+    if (f.get("fl")) c.fl = true;
+    if (x.length) c.x = x;
+    c.s = f.get("s");
+    const n = parseInt(f.get("n"), 10);
+    if (n > 0) c.n = n;
+    return c;
+  }
+
+  // base64url without padding, matching Go's base64.RawURLEncoding.
+  function encode(c) {
+    let bin = "";
+    for (const b of new TextEncoder().encode(JSON.stringify(c))) bin += String.fromCharCode(b);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  const stremioLink = (manifestURL) => manifestURL.replace(/^https?:\/\//, "stremio://");
+
+  function update() {
+    const c = config();
+    const path = "/" + encode(c) + "/manifest.json";
+    const here = location.origin + path;
+    const onLan = lanBase && location.origin !== lanBase;
+    const ready = serverHasCredentials || (c.u && c.p);
+
+    el("missing").hidden = ready;
+    el("install-here").hidden = !ready;
+    el("install-here").href = stremioLink(here);
+    el("install-here").textContent = onLan ? "Install on this PC only" : "Install";
+    el("install-lan").hidden = !ready || !onLan;
+    if (onLan) el("install-lan").href = stremioLink(lanBase + path);
+    el("url").value = onLan ? lanBase + path : here;
+
+    el("sync-note").textContent = lanBase
+      ? "Stremio saves installed addons, with this URL, to your Stremio account, so they show up on every device you sign in to. " +
+        "The all-devices URL reaches this computer over your network with HTTPS, which Stremio requires outside 127.0.0.1. Keep this computer on while you watch."
+      : "Stremio saves installed addons to your Stremio account, so this one will also be listed on your TV, but there it cannot load: " +
+        "127.0.0.1 is the TV itself. Start the addon with -https-addr to get a URL that works on other devices.";
+  }
+
+  el("copy").addEventListener("click", async () => {
+    await navigator.clipboard.writeText(el("url").value);
+    el("copy").textContent = "Copied";
+    setTimeout(() => (el("copy").textContent = "Copy"), 1500);
+  });
+  form.addEventListener("input", update);
+  update();
+</script>
+</body>
+</html>

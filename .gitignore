@@ -1,0 +1,6 @@
+# Build output
+/stremio-filelist
+*.exe
+
+# Local settings: may hold a FileList passkey
+.env
