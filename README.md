@@ -36,7 +36,16 @@ To change settings later, use the addon's **Configure** button in Stremio, or op
 
 ## Install
 
-Every commit to `main` that passes CI is published under [Releases](https://github.com/PunkS7yle/stremio-filelist/releases) as `v0.1.<build>`. There are archives for Windows, Linux and macOS (amd64 and arm64), each with a `SHA256SUMS` entry. The Windows zip includes `scripts\install-service.ps1`. The macOS binaries are not signed: on first run, allow them under System Settings → Privacy & Security, or run `xattr -d com.apple.quarantine stremio-filelist`.
+Every commit to `main` that passes CI is published under [Releases](https://github.com/PunkS7yle/stremio-filelist/releases) as `v0.1.<build>`, so the latest release is always the current `main`. Each release has:
+
+| Archive | Contents |
+|---|---|
+| `stremio-filelist_<version>_windows_{amd64,arm64}.zip` | `stremio-filelist.exe`, `scripts\install-service.ps1`, README, LICENSE |
+| `stremio-filelist_<version>_linux_{amd64,arm64}.tar.gz` | `stremio-filelist`, README, LICENSE |
+| `stremio-filelist_<version>_darwin_{amd64,arm64}.tar.gz` | `stremio-filelist`, README, LICENSE |
+| `SHA256SUMS` | checksums of the archives: `sha256sum -c SHA256SUMS --ignore-missing` |
+
+The running version is shown on the configure page and in the `addon ready` log line. The macOS binaries are not signed: on first run, allow them under System Settings → Privacy & Security, or run `xattr -d com.apple.quarantine stremio-filelist`.
 
 To build yourself (Go 1.26 or newer):
 
@@ -87,7 +96,7 @@ From an elevated PowerShell in the extracted release folder, or in a clone after
 powershell -ExecutionPolicy Bypass -File scripts\install-service.ps1
 ```
 
-The script asks which drive to keep downloads on (or pass `-DataDir`). It copies the build to `Program Files\stremio-filelist` and allows it through the firewall on private networks. It then registers the `stremio-filelist` service: it runs as LocalService with write access only to the data directory, starts automatically once boot settles, and restarts after failures. Addon flags go in `-Flags` (default: `-https-addr 0.0.0.0:58831`); since that is an array, run the script with `& .\scripts\install-service.ps1 -Flags @(...)` from PowerShell rather than through `-File`. Re-run the script after every rebuild.
+The script asks which drive to keep downloads on (or pass `-DataDir`). It copies the build to `Program Files\stremio-filelist` and allows it through the firewall on private networks. It then registers the `stremio-filelist` service: it runs as LocalService with write access only to the data directory, starts automatically once boot settles, and restarts after failures. Addon flags go in `-Flags` (default: `-https-addr 0.0.0.0:58831`); since that is an array, run the script with `& .\scripts\install-service.ps1 -Flags @(...)` from PowerShell rather than through `-File`.
 
 ### After installing
 
@@ -103,7 +112,7 @@ The service is already running when the script finishes, and it starts by itself
   Stop-Service stremio-filelist
   Start-Service stremio-filelist
   ```
-- **Change flags or update the build:** run the install script again (`-Flags` for the flags); it stops the service, replaces the program, re-registers and restarts it. The service does not read a `.env` file: settings go in its flags.
+- **Update or change flags:** extract the new release (or rebuild), then run its install script again, with `-Flags` for the flags. It stops the service, replaces the program, re-registers and restarts it. The service does not read a `.env` file: settings go in its flags.
 - **Uninstall** (elevated PowerShell):
 
   ```powershell
@@ -170,6 +179,18 @@ The end-to-end test installs through a configured URL against a server without c
 | `internal/addon` | Stremio manifest, stream and play routes, configure page |
 | `internal/media` | quality, season/episode matching, file types |
 | `internal/lancert` | LAN HTTPS certificate from local-ip.medicmobile.org |
+
+### CI and releases
+
+`.github/workflows/ci.yml` runs on every push and pull request. It checks formatting, then runs `go vet`, the tests and a build on Linux, Windows and macOS. When a push to `main` passes, the `release` job builds the archives with `scripts/build-release.sh` and publishes them as GitHub release `v0.1.<run number>`, with notes listing the commits since the previous release. Pull requests and other branches are tested but never released.
+
+So every merge to `main` ships: keep `main` releasable, and work on branches. To build the same archives locally (needs `zip`, `tar` and `sha256sum`):
+
+```sh
+bash scripts/build-release.sh 0.1.0-local   # writes dist/
+```
+
+The version is set at build time with `-ldflags "-X github.com/PunkS7yle/stremio-filelist/internal/addon.Version=…"`; plain builds report `0.0.0-dev`.
 
 ## Credits
 
