@@ -112,7 +112,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /stream/{type}/{id}", s.streams)
 	mux.HandleFunc("GET /play/{id}/{index}/{name}", s.play)
 	mux.HandleFunc("GET /stats", s.stats)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return s.accessLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Stremio web and the shell fetch addons cross-origin.
 		h := w.Header()
 		h.Set("Access-Control-Allow-Origin", "*")
@@ -139,8 +139,64 @@ func (s *Server) Handler() http.Handler {
 			r2.URL.RawPath = "/" + rawRest
 		}
 		mux.ServeHTTP(w, r2)
+	}))
+}
+
+// accessLog logs every request once it is done, with the config segment of
+// the path (which can hold a passkey) replaced by "{config}". Failed requests
+// log as Warn.
+func (s *Server) accessLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w}
+		next.ServeHTTP(rec, r)
+		p := r.URL.Path
+		if seg, rest, found := strings.Cut(strings.TrimPrefix(p, "/"), "/"); seg != "" && !routes[seg] {
+			p = "/{config}"
+			if found {
+				p += "/" + rest
+			}
+		}
+		status := cmp.Or(rec.status, http.StatusOK)
+		level := slog.LevelInfo
+		if status >= http.StatusBadRequest {
+			level = slog.LevelWarn
+		}
+		s.log.Log(r.Context(), level, "http",
+			"method", r.Method,
+			"path", p,
+			"status", status,
+			"bytes", rec.bytes,
+			"took", time.Since(start).Round(time.Millisecond),
+			"remote", r.RemoteAddr,
+			"agent", r.UserAgent())
 	})
 }
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+	bytes  int64
+}
+
+func (w *statusRecorder) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusRecorder) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	n, err := w.ResponseWriter.Write(b)
+	w.bytes += int64(n)
+	return n, err
+}
+
+// Unwrap lets http.ResponseController reach the connection's writer.
+func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 	user, pass := configFrom(r.Context()).credentials(s)
@@ -485,10 +541,10 @@ func (s *Server) play(w http.ResponseWriter, r *http.Request) {
 	rd.SetResponsive()
 	rd.SetReadahead(s.cfg.Readahead)
 
-	s.log.Debug("stream opened", "file", f.DisplayPath(), "range", r.Header.Get("Range"))
+	s.log.Info("stream opened", "torrent", f.Torrent().Name(), "file", f.DisplayPath(),
+		"range", cmp.Or(r.Header.Get("Range"), "none"), "remote", r.RemoteAddr)
 	w.Header().Set("Content-Type", media.ContentType(f.DisplayPath()))
 	http.ServeContent(w, r, "", time.Time{}, rd)
-	s.log.Debug("stream closed", "file", f.DisplayPath())
 }
 
 func (s *Server) baseURL(r *http.Request) string {

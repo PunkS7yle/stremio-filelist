@@ -152,7 +152,7 @@ Every setting is a flag with an environment-variable fallback; variables can als
 | `-search-ttl` | `SEARCH_TTL` | `30m` | reuse search results (the API allows 150 calls per hour) |
 | `-peer-id-prefix` | `TORRENT_PEER_ID_PREFIX` | anacrolix (`-GT0003-`) | peer ID prefix sent to trackers and peers |
 | `-user-agent` | `TORRENT_USER_AGENT` | anacrolix | User-Agent of tracker announces and client name sent to peers |
-| `-log-level` | `LOG_LEVEL` | `info` | `debug` also shows torrent client logs |
+| `-log-level` | `LOG_LEVEL` | `info` | `info` logs every request, opened streams, tracker announces (refusals as warnings) and, every 30 s, peers and speed of torrents being watched; `debug` adds seeding torrents and torrent client logs |
 | `-log-file` | `LOG_FILE` | stderr | append logs to this file |
 
 `GET /stats` lists active torrents with progress, transfer totals, peers and open streams.

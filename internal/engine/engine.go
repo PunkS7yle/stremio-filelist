@@ -5,6 +5,7 @@ package engine
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,6 +18,8 @@ import (
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
 	"golang.org/x/time/rate"
+
+	"github.com/PunkS7yle/stremio-filelist/internal/media"
 )
 
 type Config struct {
@@ -55,6 +58,9 @@ type active struct {
 	t         *torrent.Torrent
 	streams   int
 	idleSince time.Time
+	// Totals at the previous status line, for transfer rates.
+	statusAt                         time.Time
+	statusDownloaded, statusUploaded int64
 }
 
 func New(cfg Config) (*Engine, error) {
@@ -83,7 +89,8 @@ func New(cfg Config) (*Engine, error) {
 	tc.NoDHT = true
 	tc.DisablePEX = true
 	tc.DisableWebtorrent = true
-	tc.Slogger = cmp.Or(cfg.LibraryLogger, log).With("component", "torrent")
+	libLog := cmp.Or(cfg.LibraryLogger, log).With("component", "torrent")
+	tc.Slogger = slog.New(newLibraryHandler(libLog.Handler(), log.Handler()))
 	if cfg.MaxConns > 0 {
 		tc.EstablishedConnsPerTorrent = cfg.MaxConns
 	}
@@ -139,7 +146,8 @@ func (e *Engine) Open(mi *metainfo.MetaInfo, fileIndex int) (f *torrent.File, re
 		<-t.GotInfo() // immediate: the metainfo carries the info dictionary
 		// idleSince starts now so a torrent that never gets a stream still
 		// seeds for SeedTime before it is swept.
-		a = &active{t: t, idleSince: time.Now()}
+		now := time.Now()
+		a = &active{t: t, idleSince: now, statusAt: now}
 		e.torrents[ih] = a
 		e.log.Info("torrent added", "name", t.Name(), "infohash", ih.HexString())
 	}
@@ -166,13 +174,57 @@ func (e *Engine) janitor() {
 	defer close(e.done)
 	tick := time.NewTicker(e.sweepInterval())
 	defer tick.Stop()
+	status := time.NewTicker(statusInterval)
+	defer status.Stop()
 	for {
 		select {
 		case <-e.stop:
 			return
 		case now := <-tick.C:
 			e.sweep(now)
+		case now := <-status.C:
+			e.logStatus(now)
 		}
+	}
+}
+
+// statusInterval is how often each torrent's transfer state is logged.
+const statusInterval = 30 * time.Second
+
+// logStatus logs peers, progress and transfer rates of every torrent: at Info
+// while it is streamed (where stalled playback shows up as no peers or no
+// download), at Debug while it only seeds.
+func (e *Engine) logStatus(now time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, a := range e.torrents {
+		st := a.t.Stats()
+		down, up := st.BytesReadUsefulData.Int64(), st.BytesWrittenData.Int64()
+		secs := now.Sub(a.statusAt).Seconds()
+		downRate, upRate := float64(down-a.statusDownloaded)/secs, float64(up-a.statusUploaded)/secs
+		a.statusAt, a.statusDownloaded, a.statusUploaded = now, down, up
+
+		level := slog.LevelDebug
+		if a.streams > 0 {
+			level = slog.LevelInfo
+		}
+		if !e.log.Enabled(context.Background(), level) {
+			continue
+		}
+		progress := 100.0
+		if size := a.t.Length(); size > 0 {
+			progress = 100 * float64(a.t.BytesCompleted()) / float64(size)
+		}
+		e.log.Log(context.Background(), level, "torrent status",
+			"name", a.t.Name(),
+			"streams", a.streams,
+			"peers", st.ActivePeers,
+			"seeders", st.ConnectedSeeders,
+			"progress", fmt.Sprintf("%.1f%%", progress),
+			"down", media.ReadableSize(int64(downRate))+"/s",
+			"up", media.ReadableSize(int64(upRate))+"/s",
+			"downloaded", media.ReadableSize(down),
+			"uploaded", media.ReadableSize(up))
 	}
 }
 

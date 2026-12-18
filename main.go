@@ -165,16 +165,19 @@ func run(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	servers := []*http.Server{{Handler: handler, ReadHeaderTimeout: 10 * time.Second}}
+	// net/http reports TLS handshake failures and similar connection errors
+	// only through ErrorLog.
+	errorLog := slog.NewLogLogger(log.Handler(), slog.LevelWarn)
+	servers := []*http.Server{{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: errorLog}}
 	errc := make(chan error, 2)
-	go func() { errc <- servers[0].Serve(ln) }()
+	go func() { errc <- servers[0].Serve(plainListener{ln, log}) }()
 	if tlsConfig != nil {
 		tln, err := net.Listen("tcp", cfg.httpsAddr)
 		if err != nil {
 			ln.Close()
 			return err
 		}
-		srv := &http.Server{Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second}
+		srv := &http.Server{Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, ErrorLog: errorLog}
 		servers = append(servers, srv)
 		go func() { errc <- srv.ServeTLS(tln, "", "") }()
 	}
@@ -207,6 +210,40 @@ func run(ctx context.Context, args []string) (err error) {
 		}
 	}
 	return nil
+}
+
+// plainListener warns about TLS handshakes on the plain HTTP listener. A
+// client that turned http://127.0.0.1 into https:// (as Stremio does with
+// stremio:// links) otherwise fails without a trace in the log: net/http
+// answers 400 and logs nothing.
+type plainListener struct {
+	net.Listener
+	log *slog.Logger
+}
+
+func (l plainListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &plainConn{Conn: c, log: l.log}, nil
+}
+
+type plainConn struct {
+	net.Conn
+	log     *slog.Logger
+	checked bool
+}
+
+func (c *plainConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if !c.checked && n > 0 {
+		c.checked = true
+		if b[0] == 0x16 { // TLS handshake record
+			c.log.Warn("HTTPS request on the plain HTTP port; the addon URL must start with http://", "remote", c.RemoteAddr())
+		}
+	}
+	return n, err
 }
 
 // minSeedTime is the shortest seeding window allowed after a torrent's last
